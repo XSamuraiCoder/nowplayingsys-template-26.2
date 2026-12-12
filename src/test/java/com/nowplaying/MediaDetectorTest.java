@@ -5,6 +5,7 @@ import com.nowplaying.MediaDetector.PlaybackState;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MediaDetectorTest {
@@ -92,5 +93,14 @@ class MediaDetectorTest {
         assertEquals("Spotify", MediaDetector.windowsSourceName("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
         assertEquals("Chrome", MediaDetector.windowsSourceName("chrome.exe"));
         assertEquals("Windows", MediaDetector.windowsSourceName(""));
+    }
+
+    @Test
+    void flatpakWithoutMprisPolicyNeedsFix() {
+        String info = "[Application]\nname=com.modrinth.ModrinthApp\n[Context]\nsockets=x11;\n";
+        assertEquals("flatpak override --user --talk-name='org.mpris.MediaPlayer2.*' com.modrinth.ModrinthApp",
+                MediaDetector.flatpakFixCommand(info));
+        assertNull(MediaDetector.flatpakFixCommand(info + "[Session Bus Policy]\norg.mpris.MediaPlayer2.*=talk\n"));
+        assertNull(MediaDetector.flatpakFixCommand("[Context]\nsockets=session-bus;\n"));
     }
 }

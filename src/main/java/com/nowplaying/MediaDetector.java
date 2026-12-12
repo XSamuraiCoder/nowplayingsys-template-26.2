@@ -106,6 +106,42 @@ public final class MediaDetector {
     private MediaDetector() {
     }
 
+    // ---------------------------------------------------------------- Flatpak permissions
+
+    /**
+     * The command that grants MPRIS access, or null if nothing blocks it. Flatpak launchers hide every media
+     * player from the game unless the sandbox may talk to {@code org.mpris.MediaPlayer2.*}.
+     */
+    public static String flatpakFixCommand() {
+        try {
+            Path info = Path.of("/.flatpak-info");
+            return Files.exists(info) ? flatpakFixCommand(Files.readString(info)) : null;
+        } catch (IOException e) {
+            NowPlayingSys.LOGGER.debug("Could not read /.flatpak-info", e);
+            return null;
+        }
+    }
+
+    static String flatpakFixCommand(String info) {
+        String section = "";
+        String app = "<app id>";
+        for (String raw : info.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("[")) {
+                section = line;
+            } else if (section.equals("[Application]") && line.startsWith("name=")) {
+                app = line.substring("name=".length());
+            } else if (section.equals("[Context]") && line.startsWith("sockets=")
+                    && List.of(line.substring("sockets=".length()).split(";")).contains("session-bus")) {
+                return null; // unrestricted session bus
+            } else if (section.equals("[Session Bus Policy]")
+                    && (line.equals(MPRIS_PREFIX + "*=talk") || line.equals(MPRIS_PREFIX + "*=own"))) {
+                return null;
+            }
+        }
+        return "flatpak override --user --talk-name='" + MPRIS_PREFIX + "*' " + app;
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     /** Starts background polling. Safe to call repeatedly. */
