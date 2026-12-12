@@ -68,8 +68,11 @@ public class NowPlayingScreen extends Screen {
     private record AlbumArtPayload(String sourceUrl, NativeImage image, int width, int height) {
     }
 
+    private final String flatpakFix;
+
     public NowPlayingScreen() {
         super(Component.literal("Now Playing"));
+        flatpakFix = MediaDetector.flatpakFixCommand();
     }
 
     @Override
@@ -129,6 +132,12 @@ public class NowPlayingScreen extends Screen {
         String artist = hasTrack ? fit(m.artist() == null || m.artist().isBlank() ? "Unknown Artist" : m.artist()) : "Open a player to begin";
         String source = hasTrack ? fit("Source: " + m.source()) : "Source: None";
         String status = hasTrack ? fit("Status: " + statusLabel(m.state())) : "Status: Idle";
+        if (!hasTrack && flatpakFix != null) {
+            title = fit("Flatpak blocks MPRIS");
+            artist = fit("Fix command is in the log");
+            source = fit("Run it, then restart");
+            status = fit("your launcher");
+        }
         graphics.text(font, title, x + 200, y + 28, 0xFFF1F7FF, true);
         graphics.text(font, artist, x + 200, y + 48, 0xFFB6C3D6);
         graphics.text(font, source, x + 200, y + 72, 0xFF8FA8C8);
