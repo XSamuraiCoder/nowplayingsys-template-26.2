@@ -12,5 +12,9 @@ public class NowPlayingSys implements ModInitializer {
     public void onInitialize() {
         // Media polling is client-only and starts when the Now Playing screen opens (see NowPlayingScreen).
         LOGGER.info("NowPlayingSys initialized.");
+        String flatpakFix = MediaDetector.flatpakFixCommand();
+        if (flatpakFix != null) {
+            LOGGER.warn("Flatpak blocks media players. Run this on your system, then restart the launcher: {}", flatpakFix);
+        }
     }
 }
