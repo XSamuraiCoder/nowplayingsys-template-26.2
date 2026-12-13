@@ -12,8 +12,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -62,6 +63,7 @@ public class NowPlayingScreen extends Screen {
     private String inFlightArtUrl = "";
     private CompletableFuture<AlbumArtPayload> albumArtFuture;
     private Identifier dynamicArtTextureId;
+    private TextureResources dynamicArtTexture;
     private int artWidth = ALBUM_SIZE;
     private int artHeight = ALBUM_SIZE;
 
@@ -102,7 +104,7 @@ public class NowPlayingScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         int x = (width - PANEL_WIDTH) / 2;
         int y = (height - PANEL_HEIGHT) / 2;
         graphics.fill(x, y, x + PANEL_WIDTH, y + PANEL_HEIGHT, 0xFF131A27);
@@ -122,7 +124,7 @@ public class NowPlayingScreen extends Screen {
         }
         int artX = x + 24 + (ALBUM_SIZE - drawWidth) / 2;
         int artY = y + 24 + (ALBUM_SIZE - drawHeight) / 2;
-        graphics.blit(RenderPipelines.GUI_TEXTURED, art, artX, artY, 0, 0, drawWidth, drawHeight,
+        graphics.blit(GuiPipeline.TEXTURED, art, artX, artY, 0, 0, drawWidth, drawHeight,
                 artWidth, artHeight, artWidth, artHeight);
         graphics.centeredText(font, "Now Playing", x + 24 + ALBUM_SIZE / 2, y + 176, 0xFFD9E6F7);
 
@@ -146,7 +148,7 @@ public class NowPlayingScreen extends Screen {
         float progress = hasTrack && m.hasTimeline() ? m.progress() : 0f;
         int progressWidth = Math.clamp(Math.round(PROGRESS_WIDTH * progress), 0, PROGRESS_WIDTH);
         graphics.fill(x + 192, y + 122, x + 192 + progressWidth, y + 122 + PROGRESS_HEIGHT, 0xFF57A6FF);
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
     }
 
     /** Applies control changes only when the media snapshot changes. */
@@ -308,8 +310,13 @@ public class NowPlayingScreen extends Screen {
 
         Identifier textureId = Identifier.fromNamespaceAndPath(NowPlayingSys.MOD_ID,
                 "dynamic/album_art_" + Integer.toUnsignedString(payload.sourceUrl().hashCode()));
-        client.getTextureManager().register(textureId,
-                new LinearDynamicTexture(payload.image()));
+        // Linear filtering suits album art better than the default nearest-neighbor. The pixels are on the GPU
+        // once uploaded, so the NativeImage can be closed straight away.
+        try (NativeImage image = payload.image()) {
+            dynamicArtTexture = TextureResources.from2dImage(() -> "NowPlayingAlbumArt", image,
+                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+        }
+        client.getTextureManager().registerProvider(textureId, new ExternalTextureProvider(dynamicArtTexture));
 
         dynamicArtTextureId = textureId;
         artWidth = payload.width();
@@ -324,11 +331,13 @@ public class NowPlayingScreen extends Screen {
         artHeight = ALBUM_SIZE;
     }
 
-    /** Releasing through the TextureManager closes the texture (and its image) as well. */
+    /** The TextureManager only forgets the texture; we own the GPU resources and close them. */
     private void releaseDynamicAlbumArt() {
         if (dynamicArtTextureId != null) {
             Minecraft.getInstance().getTextureManager().release(dynamicArtTextureId);
+            dynamicArtTexture.close();
             dynamicArtTextureId = null;
+            dynamicArtTexture = null;
         }
     }
 
@@ -352,14 +361,6 @@ public class NowPlayingScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    /** DynamicTexture defaults to nearest-neighbor sampling; album art benefits from linear filtering. */
-    private static final class LinearDynamicTexture extends DynamicTexture {
-        private LinearDynamicTexture(NativeImage image) {
-            super(() -> "NowPlayingAlbumArt", image);
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        }
     }
 
 }
